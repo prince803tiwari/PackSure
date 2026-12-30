@@ -15,6 +15,19 @@ from app.database.models import (
 )
 
 
+def test_root_and_docs_endpoints(client):
+    root_res = client.get("/")
+    assert root_res.status_code == 200
+    body = root_res.json()
+    assert body["status"] == "ok"
+    assert body["health"] == "/api/v1/health"
+    assert body["docs"] == "/docs"
+
+    docs_res = client.get("/docs")
+    assert docs_res.status_code == 200
+    assert "Swagger UI" in docs_res.text
+
+
 def test_health_endpoint(client):
     res = client.get("/api/v1/health")
     assert res.status_code == 200

@@ -1,3 +1,4 @@
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import List
@@ -6,6 +7,15 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
+IS_VERCEL = bool(os.environ.get("VERCEL"))
+
+_DEFAULT_DB_URL = (
+    "sqlite:////tmp/packsure.db"
+    if IS_VERCEL
+    else f"sqlite:///{(BACKEND_ROOT / 'packsure.db').as_posix()}"
+)
+_DEFAULT_UPLOAD_DIR = "/tmp/packsure_uploads" if IS_VERCEL else str(BACKEND_ROOT / "uploads")
+_DEFAULT_REPORT_DIR = "/tmp/packsure_reports" if IS_VERCEL else str(BACKEND_ROOT / "generated_reports")
 
 
 class Settings(BaseSettings):
@@ -27,11 +37,11 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
     # Database (SQLite default; swap to PostgreSQL/Supabase via DATABASE_URL)
-    database_url: str = f"sqlite:///{(BACKEND_ROOT / 'packsure.db').as_posix()}"
+    database_url: str = _DEFAULT_DB_URL
 
-    # Private storage directories
-    upload_dir: str = str(BACKEND_ROOT / "uploads")
-    report_dir: str = str(BACKEND_ROOT / "generated_reports")
+    # Private storage directories (use /tmp automatically on Vercel read-only FS)
+    upload_dir: str = _DEFAULT_UPLOAD_DIR
+    report_dir: str = _DEFAULT_REPORT_DIR
     max_image_size_mb: int = 8
     max_images_per_upload: int = 5
 

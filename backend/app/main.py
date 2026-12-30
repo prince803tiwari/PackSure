@@ -60,10 +60,23 @@ def create_app() -> FastAPI:
             content={"detail": "Internal server error occurred."},
         )
 
-    # Ensure tables exist for local dev if Alembic wasn't run yet.
+    # Ensure tables exist for local dev or ephemeral SQLite on Vercel.
     # For production/PostgreSQL, prefer `alembic upgrade head`.
-    if settings.environment == "development":
-        Base.metadata.create_all(bind=engine)
+    if settings.environment == "development" or settings.database_url.startswith("sqlite:////tmp"):
+        try:
+            Base.metadata.create_all(bind=engine)
+        except Exception as exc:
+            logger.warning("Skipping automatic create_all: %s", exc)
+
+    @app.get("/", tags=["Health"])
+    def root():
+        return {
+            "service": settings.app_name,
+            "version": settings.app_version,
+            "status": "ok",
+            "health": f"{settings.api_v1_prefix}/health",
+            "docs": "/docs",
+        }
 
     app.include_router(health.router, prefix=settings.api_v1_prefix)
     app.include_router(inspections.router, prefix=settings.api_v1_prefix)
