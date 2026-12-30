@@ -3,30 +3,48 @@ from collections.abc import Generator
 from fastapi import HTTPException, status
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from sqlalchemy.pool import NullPool
 
-from app.core.config import get_settings
+from app.core.config import IS_VERCEL, build_sqlalchemy_connect_args, get_settings
 
 
 class Base(DeclarativeBase):
     pass
 
 
+def build_engine_kwargs(url: str, *, is_serverless: bool = IS_VERCEL) -> dict:
+    """
+    Determine safe SQLAlchemy engine options for SQLite, standard PostgreSQL,
+    and Supabase Transaction Pooler (Supavisor port 6543).
+
+    Uses NullPool when behind Supavisor transaction pooling or running on
+    short-lived Vercel serverless functions so connection pooling is delegated
+    to Supabase rather than duplicated inside each Python process.
+    """
+    kwargs: dict = {
+        "future": True,
+        "connect_args": build_sqlalchemy_connect_args(url),
+    }
+
+    if url.lower().startswith("sqlite"):
+        return kwargs
+
+    # Check port 6543 or serverless runtime for NullPool
+    uses_null_pool = is_serverless or kwargs["connect_args"].get("prepare_threshold", "unset") is None
+    if uses_null_pool:
+        kwargs["poolclass"] = NullPool
+    else:
+        kwargs["pool_pre_ping"] = True
+
+    return kwargs
+
+
 def _build_engine():
     settings = get_settings()
     url = settings.normalized_database_url
-    connect_args = {}
-    engine_kwargs = {"future": True}
+    eng = create_engine(url, **build_engine_kwargs(url))
 
-    if url.startswith("sqlite"):
-        # Required for FastAPI threadpool / BackgroundTasks with SQLite
-        connect_args["check_same_thread"] = False
-    else:
-        # Handle dropped idle connections cleanly on serverless / Supabase poolers
-        engine_kwargs["pool_pre_ping"] = True
-
-    eng = create_engine(url, connect_args=connect_args, **engine_kwargs)
-
-    if url.startswith("sqlite"):
+    if url.lower().startswith("sqlite"):
         @event.listens_for(eng, "connect")
         def _set_sqlite_pragma(dbapi_connection, _connection_record):
             cursor = dbapi_connection.cursor()

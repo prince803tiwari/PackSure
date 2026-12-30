@@ -2,6 +2,7 @@ import os
 from functools import lru_cache
 from pathlib import Path
 from typing import List, Optional
+from urllib.parse import parse_qs, urlsplit
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -35,6 +36,46 @@ def normalize_database_url(url: str) -> str:
     return cleaned
 
 
+def is_supabase_transaction_pooler(url: str) -> bool:
+    """Return True when the URI targets a Supabase/Supavisor transaction pooler (port 6543)."""
+    normalized = normalize_database_url(url)
+    if not normalized.lower().startswith("postgresql"):
+        return False
+    parsed = urlsplit(normalized)
+    host = (parsed.hostname or "").lower()
+    port = parsed.port
+    return port == 6543 and ("pooler.supabase.com" in host or "supabase" in host)
+
+
+def build_sqlalchemy_connect_args(url: str) -> dict:
+    """
+    Build dialect-safe connect_args without mutating or logging credentials.
+    - SQLite: check_same_thread=False for FastAPI threadpool / BackgroundTasks.
+    - Supabase Transaction Pooler (port 6543): disable psycopg v3 prepared
+      statements (`prepare_threshold=None`) to prevent DuplicatePreparedStatement.
+    - Supabase hosts without explicit sslmode: enforce `sslmode='require'`.
+    """
+    normalized = normalize_database_url(url)
+    lower = normalized.lower()
+    if lower.startswith("sqlite"):
+        return {"check_same_thread": False}
+
+    connect_args: dict = {}
+    if lower.startswith("postgresql"):
+        parsed = urlsplit(normalized)
+        host = (parsed.hostname or "").lower()
+        query = {k.lower(): v for k, v in parse_qs(parsed.query).items()}
+
+        if parsed.port == 6543:
+            # Required for Supavisor / PgBouncer transaction pooling with psycopg v3
+            connect_args["prepare_threshold"] = None
+
+        if ("supabase.com" in host or "supabase.co" in host) and "sslmode" not in query:
+            connect_args["sslmode"] = "require"
+
+    return connect_args
+
+
 class Settings(BaseSettings):
     """Environment-driven application settings."""
 
@@ -55,6 +96,8 @@ class Settings(BaseSettings):
 
     # Database (SQLite default for local dev; MUST set PostgreSQL/Supabase in production)
     database_url: str = _DEFAULT_DB_URL
+    # Optional dedicated migration URI (e.g., Supabase Session Pooler port 5432 or direct connection)
+    migration_database_url: Optional[str] = None
     allow_ephemeral_sqlite: bool = False
 
     # Private storage directories (use /tmp automatically on Vercel read-only FS)
@@ -76,6 +119,14 @@ class Settings(BaseSettings):
     @property
     def normalized_database_url(self) -> str:
         return normalize_database_url(self.database_url)
+
+    @property
+    def effective_migration_database_url(self) -> str:
+        return normalize_database_url(self.migration_database_url or self.database_url)
+
+    @property
+    def is_transaction_pooler(self) -> bool:
+        return is_supabase_transaction_pooler(self.normalized_database_url)
 
     @property
     def database_driver(self) -> str:
