@@ -1,7 +1,7 @@
 import os
 from functools import lru_cache
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -9,6 +9,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 IS_VERCEL = bool(os.environ.get("VERCEL"))
 
+_DEFAULT_ENVIRONMENT = os.environ.get("VERCEL_ENV") or "development"
 _DEFAULT_DB_URL = (
     "sqlite:////tmp/packsure.db"
     if IS_VERCEL
@@ -16,6 +17,22 @@ _DEFAULT_DB_URL = (
 )
 _DEFAULT_UPLOAD_DIR = "/tmp/packsure_uploads" if IS_VERCEL else str(BACKEND_ROOT / "uploads")
 _DEFAULT_REPORT_DIR = "/tmp/packsure_reports" if IS_VERCEL else str(BACKEND_ROOT / "generated_reports")
+# Vercel Serverless Functions enforce a 4.5 MB request body limit
+_DEFAULT_MAX_IMAGE_MB = 4 if IS_VERCEL else 8
+
+
+def normalize_database_url(url: str) -> str:
+    """
+    Ensure PostgreSQL URIs from Supabase/Render/Railway work with SQLAlchemy + psycopg v3.
+    - postgres://...   -> postgresql+psycopg://...
+    - postgresql://... -> postgresql+psycopg://...
+    """
+    cleaned = (url or "").strip()
+    if cleaned.startswith("postgres://"):
+        return "postgresql+psycopg://" + cleaned[len("postgres://"):]
+    if cleaned.startswith("postgresql://"):
+        return "postgresql+psycopg://" + cleaned[len("postgresql://"):]
+    return cleaned
 
 
 class Settings(BaseSettings):
@@ -30,19 +47,20 @@ class Settings(BaseSettings):
 
     app_name: str = "PackSure Backend API"
     app_version: str = "0.1.0"
-    environment: str = "development"
+    environment: str = _DEFAULT_ENVIRONMENT
     api_v1_prefix: str = "/api/v1"
 
-    # Comma-separated allowed origins
+    # Comma-separated allowed origins (no trailing slashes)
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
-    # Database (SQLite default; swap to PostgreSQL/Supabase via DATABASE_URL)
+    # Database (SQLite default for local dev; MUST set PostgreSQL/Supabase in production)
     database_url: str = _DEFAULT_DB_URL
+    allow_ephemeral_sqlite: bool = False
 
     # Private storage directories (use /tmp automatically on Vercel read-only FS)
     upload_dir: str = _DEFAULT_UPLOAD_DIR
     report_dir: str = _DEFAULT_REPORT_DIR
-    max_image_size_mb: int = 8
+    max_image_size_mb: int = _DEFAULT_MAX_IMAGE_MB
     max_images_per_upload: int = 5
 
     # OCR engine selection: default "paddleocr" (never silently falls back to mock)
@@ -52,8 +70,46 @@ class Settings(BaseSettings):
     api_auth_token: str = ""
 
     @property
+    def is_production(self) -> bool:
+        return self.environment.strip().lower() == "production"
+
+    @property
+    def normalized_database_url(self) -> str:
+        return normalize_database_url(self.database_url)
+
+    @property
+    def database_driver(self) -> str:
+        url = self.normalized_database_url.lower()
+        if url.startswith("sqlite"):
+            return "sqlite"
+        if url.startswith("postgresql"):
+            return "postgresql"
+        return "other"
+
+    @property
+    def database_persistent(self) -> bool:
+        if self.database_driver == "postgresql":
+            return True
+        return not (IS_VERCEL and self.database_driver == "sqlite")
+
+    @property
+    def database_warning(self) -> Optional[str]:
+        if self.is_production and self.database_driver == "sqlite" and not self.allow_ephemeral_sqlite:
+            return (
+                "Production database is not configured. Set DATABASE_URL to a PostgreSQL "
+                "or Supabase connection string instead of ephemeral SQLite."
+            )
+        if IS_VERCEL and self.database_driver == "sqlite":
+            return "Using ephemeral /tmp SQLite on Vercel — data resets on cold starts."
+        return None
+
+    @property
     def cors_origin_list(self) -> List[str]:
-        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+        return [
+            origin.strip().rstrip("/")
+            for origin in self.cors_origins.split(",")
+            if origin.strip()
+        ]
 
     @property
     def upload_path(self) -> Path:

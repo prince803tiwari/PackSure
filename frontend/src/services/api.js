@@ -18,11 +18,20 @@
 import { INSPECTIONS_DATA } from '../data/dummyData';
 import { generateDemoInspectionId } from '../utils/formatters';
 
+const RAW_ENV_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').trim();
+const NORMALIZED_ENV_BASE_URL = RAW_ENV_BASE_URL.replace(/\/+$/, '');
+
+// Only fall back to localhost during local Vite dev — never silently in production builds.
 export const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1';
+  NORMALIZED_ENV_BASE_URL || (import.meta.env.DEV ? 'http://localhost:8000/api/v1' : '');
+
+export const IS_API_CONFIGURED = Boolean(API_BASE_URL);
 
 export const IS_MOCK_MODE =
   String(import.meta.env.VITE_USE_MOCK_API ?? 'true').toLowerCase() !== 'false';
+
+const DEFAULT_TIMEOUT_MS = 30000;
+const UPLOAD_TIMEOUT_MS = 60000;
 
 // In-memory store for inspections created during the current browser session (demo only).
 const sessionDemoInspections = new Map();
@@ -32,7 +41,13 @@ const delay = (ms = 350) => new Promise((resolve) => setTimeout(resolve, ms));
 /**
  * Helper for real HTTP requests once your Python backend is connected.
  */
-async function apiFetch(endpoint, options = {}) {
+async function apiFetch(endpoint, options = {}, timeoutMs = DEFAULT_TIMEOUT_MS) {
+  if (!API_BASE_URL) {
+    throw new Error(
+      'VITE_API_BASE_URL is not configured for this production build. Set it in your frontend environment variables.'
+    );
+  }
+
   const url = `${API_BASE_URL}${endpoint}`;
   const method = (options.method || 'GET').toUpperCase();
   const shouldSetJson =
@@ -41,13 +56,29 @@ async function apiFetch(endpoint, options = {}) {
     method !== 'GET' &&
     method !== 'HEAD';
 
-  const response = await fetch(url, {
-    ...options,
-    headers: {
-      ...(shouldSetJson ? { 'Content-Type': 'application/json' } : {}),
-      ...(options.headers || {}),
-    },
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  let response;
+  try {
+    response = await fetch(url, {
+      ...options,
+      signal: controller.signal,
+      headers: {
+        ...(shouldSetJson ? { 'Content-Type': 'application/json' } : {}),
+        ...(options.headers || {}),
+      },
+    });
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      throw new Error('Request timed out waiting for the PackSure backend.');
+    }
+    throw new Error(
+      `Unable to reach the PackSure API at ${API_BASE_URL}. Check network connectivity and CORS configuration.`
+    );
+  } finally {
+    clearTimeout(timer);
+  }
 
   if (!response.ok) {
     let message = `Request failed (${response.status})`;
@@ -85,10 +116,14 @@ export async function uploadInspectionImage(files, metadata = {}) {
         formData.append(key, String(value));
       }
     });
-    const res = await apiFetch('/inspections/upload', {
-      method: 'POST',
-      body: formData,
-    });
+    const res = await apiFetch(
+      '/inspections/upload',
+      {
+        method: 'POST',
+        body: formData,
+      },
+      UPLOAD_TIMEOUT_MS
+    );
     return res.json();
   }
 
@@ -298,7 +333,11 @@ export async function getInspectionHistory(params = {}) {
  */
 export async function getInspectionReport(inspectionId) {
   if (!IS_MOCK_MODE) {
-    const res = await apiFetch(`/inspections/${encodeURIComponent(inspectionId)}/report`);
+    const res = await apiFetch(
+      `/inspections/${encodeURIComponent(inspectionId)}/report`,
+      {},
+      UPLOAD_TIMEOUT_MS
+    );
     return res.blob();
   }
 

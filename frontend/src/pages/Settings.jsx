@@ -354,7 +354,9 @@ export default function Settings() {
             <div className="quick-summary-list">
               <div className="quick-summary-row">
                 <span>Configured VITE_API_BASE_URL</span>
-                <strong className="table-id">{API_BASE_URL}</strong>
+                <strong className="table-id">
+                  {API_BASE_URL || 'Not configured (set VITE_API_BASE_URL)'}
+                </strong>
               </div>
               <div className="quick-summary-row">
                 <span>Active API Mode</span>
@@ -366,13 +368,15 @@ export default function Settings() {
               </div>
             </div>
 
-            <pre className="code-block">{`# frontend/.env
-VITE_API_BASE_URL=http://localhost:8000/api/v1
+            <pre className="code-block">{`# frontend/.env (local dev) or Vercel Environment Variables (production)
+VITE_API_BASE_URL=https://packsure-backend.vercel.app/api/v1
 VITE_USE_MOCK_API=false
 
-# Expected Python Backend Endpoints:
+# Connected FastAPI Endpoints:
+GET  /api/v1/health                   -> backend readiness check
 POST /api/v1/inspections/upload       -> uploadInspectionImage()
 POST /api/v1/inspections/start        -> startInspection()
+GET  /api/v1/inspections/:id/status   -> getInspectionStatus()
 GET  /api/v1/inspections/:id/results  -> getInspectionResults()
 GET  /api/v1/inspections              -> getInspectionHistory()
 GET  /api/v1/inspections/:id/report   -> getInspectionReport()`}</pre>

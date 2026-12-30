@@ -1,5 +1,6 @@
 from collections.abc import Generator
 
+from fastapi import HTTPException, status
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
@@ -12,13 +13,18 @@ class Base(DeclarativeBase):
 
 def _build_engine():
     settings = get_settings()
-    url = settings.database_url
+    url = settings.normalized_database_url
     connect_args = {}
+    engine_kwargs = {"future": True}
+
     if url.startswith("sqlite"):
         # Required for FastAPI threadpool / BackgroundTasks with SQLite
         connect_args["check_same_thread"] = False
+    else:
+        # Handle dropped idle connections cleanly on serverless / Supabase poolers
+        engine_kwargs["pool_pre_ping"] = True
 
-    eng = create_engine(url, connect_args=connect_args, future=True)
+    eng = create_engine(url, connect_args=connect_args, **engine_kwargs)
 
     if url.startswith("sqlite"):
         @event.listens_for(eng, "connect")
@@ -35,6 +41,16 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine, futu
 
 
 def get_db() -> Generator[Session, None, None]:
+    settings = get_settings()
+    if settings.is_production and settings.database_driver == "sqlite" and not settings.allow_ephemeral_sqlite:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Production database is not configured. Set DATABASE_URL to a PostgreSQL "
+                "or Supabase connection string before serving inspection data."
+            ),
+        )
+
     db = SessionLocal()
     try:
         yield db

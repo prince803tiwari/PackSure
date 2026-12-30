@@ -60,9 +60,13 @@ def create_app() -> FastAPI:
             content={"detail": "Internal server error occurred."},
         )
 
-    # Ensure tables exist for local dev or ephemeral SQLite on Vercel.
-    # For production/PostgreSQL, prefer `alembic upgrade head`.
-    if settings.environment == "development" or settings.database_url.startswith("sqlite:////tmp"):
+    # Ensure tables exist for local dev or explicitly allowed ephemeral SQLite.
+    # For production PostgreSQL/Supabase, run `alembic upgrade head`.
+    should_create_tables = (
+        not settings.is_production
+        or settings.allow_ephemeral_sqlite
+    ) and settings.database_driver == "sqlite"
+    if should_create_tables:
         try:
             Base.metadata.create_all(bind=engine)
         except Exception as exc:

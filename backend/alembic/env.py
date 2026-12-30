@@ -9,8 +9,11 @@ from app.database import models as _models  # noqa: F401
 
 config = context.config
 
-# Always drive Alembic URL from .env / environment settings
-config.set_main_option("sqlalchemy.url", get_settings().database_url.replace("%", "%%"))
+# Always drive Alembic URL from .env / environment settings (normalized for psycopg v3)
+config.set_main_option(
+    "sqlalchemy.url",
+    get_settings().normalized_database_url.replace("%", "%%"),
+)
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)

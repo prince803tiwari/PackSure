@@ -6,9 +6,10 @@ pydantic==2.10.4
 pydantic-settings==2.7.1
 python-multipart==0.0.20
 
-# Database & Migrations (SQLite default; install psycopg[binary] for PostgreSQL/Supabase)
+# Database & Migrations (SQLite for local dev; PostgreSQL / Supabase for production)
 SQLAlchemy==2.0.36
 alembic==1.14.0
+psycopg[binary]==3.2.3
 
 # Image Validation & Processing Interfaces
 Pillow==11.1.0
@@ -23,11 +24,8 @@ pytest==8.3.4
 httpx==0.28.1
 
 # ------------------------------------------------------------------
-# Optional Heavy Dependencies (install when developing your engines)
+# Optional Heavy Dependencies (DO NOT deploy on Vercel serverless —
+# exceed 250 MB unzipped limit; host on Render / Railway / Cloud Run)
 # ------------------------------------------------------------------
-# PostgreSQL / Supabase driver:
-# psycopg[binary]==3.2.3
-#
-# PaddleOCR (install separately on Python 3.12 once ready to implement paddle_engine.py):
 # paddlepaddle==2.6.2
 # paddleocr==2.9.1
