@@ -1,0 +1,206 @@
+{
+  "_meta": {
+    "description": "Sample request and response payloads matching the exact field contracts consumed by the PackSure React frontend (src/services/api.js, Dashboard.jsx, InspectionHistory.jsx, Results.jsx, Reports.jsx).",
+    "notice": "All values are synthetic demonstration examples, not real OCR output or legal verdicts.",
+    "baseUrl": "http://localhost:8000/api/v1"
+  },
+  "uploadImage": {
+    "endpoint": "POST /api/v1/inspections/upload",
+    "contentType": "multipart/form-data",
+    "requestFormFields": {
+      "images": ["<File: front_panel.jpg>", "<File: rear_panel.png>"],
+      "productName": "Sunrise Roasted Oats (500g)",
+      "category": "Packaged Food & Beverages",
+      "manufacturer": "Sunrise Foods Pvt. Ltd.",
+      "description": "Stand-up zipper pouch, front and back label panel."
+    },
+    "response200": {
+      "uploadId": "UP-20261230-a1b2c3",
+      "uploadedFiles": ["front_panel.jpg", "rear_panel.png"]
+    },
+    "error400": {
+      "detail": "Unsupported file type. Only JPG, JPEG, and PNG images are accepted."
+    }
+  },
+  "startInspection": {
+    "endpoint": "POST /api/v1/inspections/start",
+    "requestBody": {
+      "uploadId": "UP-20261230-a1b2c3",
+      "productName": "Sunrise Roasted Oats (500g)",
+      "category": "Packaged Food & Beverages",
+      "manufacturer": "Sunrise Foods Pvt. Ltd.",
+      "description": "Stand-up zipper pouch, front and back label panel."
+    },
+    "response202": {
+      "inspectionId": "PS-2026-1046",
+      "status": "Processing"
+    },
+    "error404": {
+      "detail": "uploadId 'UP-20261230-a1b2c3' was not found or has expired."
+    }
+  },
+  "processingStatus_recommended": {
+    "_note": "Recommended future endpoint — NOT currently called by Processing.jsx.",
+    "endpoint": "GET /api/v1/inspections/PS-2026-1046/status",
+    "response200_running": {
+      "inspectionId": "PS-2026-1046",
+      "status": "Processing",
+      "currentStage": "ocr",
+      "progressPct": 55,
+      "stages": [
+        { "id": "upload", "state": "done", "message": "2 images validated" },
+        { "id": "preprocess", "state": "done", "message": "Deskew & contrast normalization finished" },
+        { "id": "ocr", "state": "active", "message": "Running PaddleOCR text extraction" },
+        { "id": "rules", "state": "queued", "message": null },
+        { "id": "report", "state": "queued", "message": null }
+      ],
+      "error": null
+    },
+    "response200_completed": {
+      "inspectionId": "PS-2026-1046",
+      "status": "Completed",
+      "currentStage": "report",
+      "progressPct": 100,
+      "stages": [
+        { "id": "upload", "state": "done", "message": "2 images validated" },
+        { "id": "preprocess", "state": "done", "message": "Completed" },
+        { "id": "ocr", "state": "done", "message": "Extracted 24 text regions" },
+        { "id": "rules", "state": "done", "message": "Evaluated 6 rule groups" },
+        { "id": "report", "state": "done", "message": "PDF ready" }
+      ],
+      "error": null
+    }
+  },
+  "inspectionResults": {
+    "endpoint": "GET /api/v1/inspections/PS-2026-1044/results",
+    "response200": {
+      "id": "PS-2026-1044",
+      "productName": "ClearGlow Herbal Face Wash",
+      "category": "Personal Care & Cosmetics",
+      "manufacturer": "BotaniCare Labs (Sample)",
+      "description": "100 ml flip-top tube, curved rear print.",
+      "date": "2026-12-27",
+      "status": "Potential Violation",
+      "reviewer": "Rohan Deshmukh",
+      "reportAvailable": true,
+      "images": [
+        "http://localhost:8000/static/uploads/PS-2026-1044/front.jpg",
+        "http://localhost:8000/static/uploads/PS-2026-1044/rear.jpg"
+      ],
+      "extractedInfo": {
+        "productName": "ClearGlow Herbal Face Wash",
+        "manufacturer": "BotaniCare Labs, Sector 4, Haridwar - 249403",
+        "netQuantity": "100 ml",
+        "mrp": "₹249.00",
+        "mfgDate": "10/2026",
+        "consumerCare": "Phone only: +91-11-0000-0192 (email not shown)",
+        "otherDeclarations": "Country of Origin: India | Generic Name: Missing in sample"
+      },
+      "complianceChecks": [
+        {
+          "id": "chk-mrp",
+          "name": "MRP Declaration",
+          "ruleRef": "Rule 6(1)(e)",
+          "status": "Flagged",
+          "explanation": "Sample omits the '(inclusive of all taxes)' suffix next to the retail price.",
+          "extractedText": "MRP: ₹249.00",
+          "evidenceRef": "Region Box #3 (rear upper-right)"
+        },
+        {
+          "id": "chk-netqty",
+          "name": "Net Quantity Declaration",
+          "ruleRef": "Rule 6(1)(c)",
+          "status": "Passed",
+          "explanation": "Sample net volume uses standard metric unit (ml).",
+          "extractedText": "100 ml",
+          "evidenceRef": "Region Box #1 (front base)"
+        },
+        {
+          "id": "chk-mfg",
+          "name": "Manufacturer / Packer Details",
+          "ruleRef": "Rule 6(1)(a)",
+          "status": "Passed",
+          "explanation": "Manufacturer name and full address appear legible.",
+          "extractedText": "BotaniCare Labs, Sector 4, Haridwar - 249403",
+          "evidenceRef": "Region Box #4 (rear center)"
+        },
+        {
+          "id": "chk-care",
+          "name": "Consumer Care Information",
+          "ruleRef": "Rule 6(2)",
+          "status": "Flagged",
+          "explanation": "Telephone number detected; email address appears absent.",
+          "extractedText": "+91-11-0000-0192",
+          "evidenceRef": "Region Box #5 (rear lower edge)"
+        },
+        {
+          "id": "chk-other",
+          "name": "Other Mandatory Declarations",
+          "ruleRef": "Rule 6(1)(b)/(d)",
+          "status": "Flagged",
+          "explanation": "Generic/common commodity name was not detected.",
+          "extractedText": "Origin: India | Mfg: 10/2026 | Generic: [Not detected]",
+          "evidenceRef": "Region Box #2 (front label)"
+        },
+        {
+          "id": "chk-font",
+          "name": "Font Size Review",
+          "ruleRef": "Rule 7 (Table I)",
+          "status": "Needs Manual Review",
+          "explanation": "Curved tube distortion requires manual inspection.",
+          "extractedText": "Manual verification advised",
+          "evidenceRef": "Rear principal panel crop"
+        }
+      ]
+    },
+    "error404": {
+      "detail": "Inspection 'PS-2026-9999' was not found."
+    }
+  },
+  "inspectionHistory": {
+    "endpoint": "GET /api/v1/inspections?search=&status=&date=",
+    "response200": [
+      {
+        "id": "PS-2026-1045",
+        "productName": "Sunrise Roasted Oats (500g)",
+        "category": "Packaged Food & Beverages",
+        "manufacturer": "Sunrise Foods Pvt. Ltd. (Sample)",
+        "date": "2026-12-28",
+        "status": "Compliant",
+        "reviewer": "Priya Nair",
+        "reportAvailable": true
+      },
+      {
+        "id": "PS-2026-1044",
+        "productName": "ClearGlow Herbal Face Wash",
+        "category": "Personal Care & Cosmetics",
+        "manufacturer": "BotaniCare Labs (Sample)",
+        "date": "2026-12-27",
+        "status": "Potential Violation",
+        "reviewer": "Rohan Deshmukh",
+        "reportAvailable": true
+      },
+      {
+        "id": "PS-2026-1043",
+        "productName": "SparklePure Dishwash Gel",
+        "category": "Household Cleaning Products",
+        "manufacturer": "CleanNest Homecare (Sample)",
+        "date": "2026-12-26",
+        "status": "Pending Review",
+        "reviewer": "Aarav Sharma",
+        "reportAvailable": false
+      }
+    ]
+  },
+  "downloadReport": {
+    "endpoint": "GET /api/v1/inspections/PS-2026-1045/report",
+    "response200Headers": {
+      "Content-Type": "application/pdf",
+      "Content-Disposition": "attachment; filename=\"PS-2026-1045-report.pdf\""
+    },
+    "response200Body": "<binary PDF bytes consumed by res.blob()>",
+    "error404": {
+      "detail": "Report not generated for this inspection."
+    }
+  }
+}
